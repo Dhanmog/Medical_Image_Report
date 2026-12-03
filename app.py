@@ -33,6 +33,15 @@ except ImportError:
     DEFAULT_CHEST_THRESHOLD = 0.60
 
 try:
+    from validators.advanced_chest_validator import (
+        validate_examination as advanced_validate_examination,
+        validate_single_image as advanced_validate_single_image
+    )
+except ImportError:
+    advanced_validate_examination = None
+    advanced_validate_single_image = None
+
+try:
     from text_to_xray import (
         generate_synthetic_xray,
         DiffusionConfig,
@@ -51,6 +60,10 @@ except ImportError:
         "SYNTHETIC AI-GENERATED IMAGE — FOR RESEARCH AND EDUCATIONAL USE ONLY. "
         "NOT AN AUTHENTIC PATIENT RADIOGRAPH. NOT FOR CLINICAL DIAGNOSIS OR TREATMENT."
     )
+
+# ── Validation Model Selection Options ──
+MODEL_OPTION_ORIGINAL = "MobileNetV2 – Original Model"
+MODEL_OPTION_ADVANCED = "EfficientNetB0 – Advanced Model"
 
 
 
@@ -444,6 +457,100 @@ st.markdown("""
         border: 1.5px solid rgb(239, 68, 68);
         border-radius: 10px;
         padding: 0.9rem 1rem;
+    }
+
+    /* Validation Model Selection Cards */
+    .val-model-card {
+        background: #0d1527;
+        border: 1.5px solid rgba(56, 189, 248, 0.22);
+        border-radius: 14px;
+        padding: 1.25rem 1.4rem;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+        transition: all 0.25s ease;
+    }
+    .val-model-card:hover {
+        border-color: rgba(56, 189, 248, 0.5);
+        box-shadow: 0 6px 25px -4px rgba(14, 165, 233, 0.25);
+    }
+    .val-model-card.active {
+        background: linear-gradient(150deg, rgba(14, 165, 233, 0.14) 0%, #0d1a33 100%);
+        border: 2px solid #38bdf8 !important;
+        box-shadow: 0 0 25px rgba(56, 189, 248, 0.3), 0 8px 30px -8px rgba(0, 0, 0, 0.6) !important;
+    }
+    .val-model-tag {
+        display: inline-block;
+        font-size: 0.68rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        padding: 3px 10px;
+        border-radius: 999px;
+        margin-bottom: 0.55rem;
+    }
+    .val-model-tag.baseline {
+        background: rgba(148, 163, 184, 0.15);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        color: #cbd5e1;
+    }
+    .val-model-tag.advanced {
+        background: rgba(56, 189, 248, 0.2);
+        border: 1px solid rgba(56, 189, 248, 0.5);
+        color: #38bdf8;
+    }
+    .val-model-name {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-size: 1.15rem !important;
+        font-weight: 700 !important;
+        color: #ffffff !important;
+        margin-bottom: 0.5rem !important;
+    }
+    .val-model-desc-list {
+        list-style: none;
+        padding-left: 0;
+        margin: 0.5rem 0 0 0;
+        font-size: 0.83rem;
+        color: #94a3b8;
+        line-height: 1.6;
+    }
+    .val-model-desc-list li {
+        margin-bottom: 3px;
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+    }
+    .val-status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        padding: 3px 10px;
+        border-radius: 6px;
+        margin-top: 0.8rem;
+    }
+    .val-status-pill.active {
+        background: rgba(16, 185, 129, 0.2);
+        border: 1px solid rgba(16, 185, 129, 0.5);
+        color: rgb(52, 211, 153);
+    }
+    .val-status-pill.inactive {
+        background: rgba(100, 116, 139, 0.15);
+        border: 1px solid rgba(100, 116, 139, 0.35);
+        color: #94a3b8;
+    }
+    .val-selected-banner {
+        background: linear-gradient(90deg, rgba(14, 165, 233, 0.12) 0%, rgba(30, 41, 59, 0.4) 100%);
+        border: 1.5px solid rgba(56, 189, 248, 0.45);
+        border-radius: 999px;
+        padding: 8px 24px;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25);
     }
 
     /* Inputs, Selectbox, Text Area */
@@ -1764,10 +1871,37 @@ def main():
 
         # ── Chest Validation Gate Settings ──────────────────
         st.subheader("🛡️ Chest Validation Gate")
+        if "validation_model_choice" not in st.session_state:
+            st.session_state["validation_model_choice"] = MODEL_OPTION_ADVANCED
+
+        def _sync_sidebar_val():
+            old_val = st.session_state.get("validation_model_choice")
+            new_val = st.session_state["sidebar_validator_radio"]
+            st.session_state["validation_model_choice"] = new_val
+            if "main_model_switcher" in st.session_state:
+                st.session_state["main_model_switcher"] = new_val
+            if old_val != new_val:
+                st.session_state["validation_performed"] = False
+                st.session_state["cached_val_results"] = None
+
+        val_options = [MODEL_OPTION_ORIGINAL, MODEL_OPTION_ADVANCED]
+        cur_sb_choice = st.session_state.get("validation_model_choice", MODEL_OPTION_ADVANCED)
+        cur_sb_idx = 0 if cur_sb_choice == MODEL_OPTION_ORIGINAL else 1
+
+        validator_system_choice = st.radio(
+            "Validation Model Selection",
+            options=val_options,
+            index=cur_sb_idx,
+            key="sidebar_validator_radio",
+            on_change=_sync_sidebar_val,
+            help="OPTION 1 (MobileNetV2): Original UNIFESP-trained MobileNetV2 baseline model with lightweight gating.\nOPTION 2 (EfficientNetB0): Independent Advanced Chest Validator with 22-class anatomical classification, projection identification (PA/AP/Lateral), thoracic morphometry, montage detection, and patient consistency."
+        )
+        st.session_state["validation_model_choice"] = validator_system_choice
+
         chest_threshold = st.slider(
-            "Chest Confidence Threshold (Validation-Calibrated)",
+            "Chest Confidence Threshold",
             min_value=0.50, max_value=0.95, value=float(DEFAULT_CHEST_THRESHOLD), step=0.05,
-            help="Validation-calibrated experimental threshold (0.60) required to classify the image as a Chest X-Ray before running report generation."
+            help="Confidence threshold required to classify the image as a Chest X-Ray before running report generation."
         )
 
         st.markdown("---")
@@ -1833,6 +1967,127 @@ def main():
                 use_sample = True
 
     # ══════════════════════════════════════════════════════════
+    # CHEST AI – X-RAY VALIDATION: CHOOSE VALIDATION MODEL
+    # ══════════════════════════════════════════════════════════
+    st.markdown("""
+        <div style="text-align:center;margin-top:0.4rem;margin-bottom:0.75rem;">
+            <div class="stage-header-badge">🛡️ CHEST AI &ndash; X-ray Validation</div>
+            <h2 class="stage-main-heading" style="margin:0.2rem 0 !important;font-size:1.55rem !important;letter-spacing:0.04em !important;text-transform:uppercase;">
+                CHOOSE X-RAY VALIDATION MODEL
+            </h2>
+            <p class="stage-sub-desc" style="margin-top:0.25rem !important;margin-bottom:0.75rem !important;">
+                Select which model validates uploaded chest radiographs before proceeding to disease detection and report generation.
+            </p>
+        </div>
+    """, unsafe_allow_html=True)
+
+    val_options = [MODEL_OPTION_ORIGINAL, MODEL_OPTION_ADVANCED]
+    cur_choice = st.session_state.get("validation_model_choice", MODEL_OPTION_ADVANCED)
+    cur_idx = 0 if cur_choice == MODEL_OPTION_ORIGINAL else 1
+
+    def _on_main_switcher_change():
+        old_val = st.session_state.get("validation_model_choice")
+        new_val = st.session_state["main_model_switcher"]
+        st.session_state["validation_model_choice"] = new_val
+        st.session_state["sidebar_validator_radio"] = new_val
+        if old_val != new_val:
+            st.session_state["validation_performed"] = False
+            st.session_state["cached_val_results"] = None
+
+    # Interactive Horizontal Model Switcher Toggle [ MobileNetV2 | EfficientNetB0 ]
+    col_sw_pad1, col_sw_mid, col_sw_pad2 = st.columns([1, 4, 1])
+    with col_sw_mid:
+        selected_from_switcher = st.radio(
+            "Validation Model Selector",
+            options=val_options,
+            index=cur_idx,
+            horizontal=True,
+            key="main_model_switcher",
+            on_change=_on_main_switcher_change,
+            label_visibility="collapsed"
+        )
+        st.session_state["validation_model_choice"] = selected_from_switcher
+
+    # Prominently Display Selected Model Name
+    cur_choice = st.session_state.get("validation_model_choice", MODEL_OPTION_ADVANCED)
+    is_adv = (cur_choice == MODEL_OPTION_ADVANCED)
+
+    st.markdown(f"""
+        <div style="display:flex;justify-content:center;margin-top:0.6rem;margin-bottom:1.1rem;">
+            <div class="val-selected-banner">
+                <span style="font-size:1rem;">🎯</span>
+                <span style="font-size:0.88rem;color:#94a3b8;font-weight:600;">Selected Model:</span>
+                <span style="font-size:0.95rem;color:#ffffff;font-weight:700;letter-spacing:0.02em;">{cur_choice}</span>
+                <span class="val-status-pill active" style="margin:0;padding:2px 8px;font-size:0.7rem;">ACTIVE</span>
+            </div>
+        </div>
+    """, unsafe_allow_html=True)
+
+    col_card1, col_card2 = st.columns(2, gap="medium")
+
+    with col_card1:
+        active_cls = "" if is_adv else "active"
+        status_pill = '<div class="val-status-pill inactive">⚪ Inactive</div>' if is_adv else '<div class="val-status-pill active">🟢 ACTIVE MODEL</div>'
+        st.markdown(f"""
+            <div class="val-model-card {active_cls}">
+                <div>
+                    <span class="val-model-tag baseline">Option 1 &bull; Original Baseline</span>
+                    <div class="val-model-name">MobileNetV2 &ndash; Original Model</div>
+                    <ul class="val-model-desc-list">
+                        <li><span>🔹</span> <strong>Original anatomical validation</strong></li>
+                        <li><span>🔹</span> <strong>UNIFESP dataset</strong> (Lightweight gate)</li>
+                        <li><span>🔹</span> <strong>Fast CPU execution</strong> (Zero GPU overhead)</li>
+                        <li><span>🔹</span> <strong>Preserved original thresholds</strong> &amp; behavior</li>
+                    </ul>
+                </div>
+                {status_pill}
+            </div>
+        """, unsafe_allow_html=True)
+
+    with col_card2:
+        active_cls = "active" if is_adv else ""
+        status_pill = '<div class="val-status-pill active">🟢 ACTIVE MODEL</div>' if is_adv else '<div class="val-status-pill inactive">⚪ Inactive</div>'
+        st.markdown(f"""
+            <div class="val-model-card {active_cls}">
+                <div>
+                    <span class="val-model-tag advanced">Option 2 &bull; Advanced Multi-Stage</span>
+                    <div class="val-model-name">EfficientNetB0 &ndash; Advanced Model</div>
+                    <ul class="val-model-desc-list">
+                        <li><span>🔹</span> <strong>22-class anatomical classification</strong></li>
+                        <li><span>🔹</span> <strong>PA, AP, Lateral and Other projection identification</strong></li>
+                        <li><span>🔹</span> <strong>Thoracic morphometry verification</strong></li>
+                        <li><span>🔹</span> <strong>Montage and split-screen detection</strong></li>
+                        <li><span>🔹</span> <strong>Patient consistency checks</strong></li>
+                        <li><span>🔹</span> <strong>Maximum three images per examination</strong></li>
+                    </ul>
+                </div>
+                {status_pill}
+            </div>
+        """, unsafe_allow_html=True)
+
+    col_sel1, col_sel2 = st.columns(2, gap="medium")
+    with col_sel1:
+        if st.button("🔘 Select MobileNetV2 (Original)", key="btn_select_mnet", use_container_width=True, type="secondary" if is_adv else "primary"):
+            if st.session_state.get("validation_model_choice") != MODEL_OPTION_ORIGINAL:
+                st.session_state["validation_model_choice"] = MODEL_OPTION_ORIGINAL
+                st.session_state["sidebar_validator_radio"] = MODEL_OPTION_ORIGINAL
+                st.session_state["main_model_switcher"] = MODEL_OPTION_ORIGINAL
+                st.session_state["validation_performed"] = False
+                st.session_state["cached_val_results"] = None
+                st.rerun()
+    with col_sel2:
+        if st.button("🔘 Select EfficientNetB0 (Advanced)", key="btn_select_effnet", use_container_width=True, type="primary" if is_adv else "secondary"):
+            if st.session_state.get("validation_model_choice") != MODEL_OPTION_ADVANCED:
+                st.session_state["validation_model_choice"] = MODEL_OPTION_ADVANCED
+                st.session_state["sidebar_validator_radio"] = MODEL_OPTION_ADVANCED
+                st.session_state["main_model_switcher"] = MODEL_OPTION_ADVANCED
+                st.session_state["validation_performed"] = False
+                st.session_state["cached_val_results"] = None
+                st.rerun()
+
+    st.markdown("<div style='margin-bottom:1.4rem;'></div>", unsafe_allow_html=True)
+
+    # ══════════════════════════════════════════════════════════
     # UPLOAD CHEST X-RAY
     # ══════════════════════════════════════════════════════════
     image_bytes = None
@@ -1855,7 +2110,11 @@ def main():
             image_bytes = sample_b
         st.info("Loaded sample image: `xray1.jpg`")
     elif uploaded_files:
-        if len(uploaded_files) > 3:
+        is_advanced_validator = (st.session_state.get("validation_model_choice", MODEL_OPTION_ADVANCED) == MODEL_OPTION_ADVANCED)
+        if is_advanced_validator and len(uploaded_files) > 3:
+            st.error(f"⚠️ Condition 3 Violation: Maximum 3 chest X-rays allowed per single patient examination (found {len(uploaded_files)} uploaded images). Examination rejected.")
+            st.stop()
+        elif len(uploaded_files) > 3:
             st.warning("⚠️ Maximum 3 X-ray images allowed. Processing only the first 3 uploaded images.")
             valid_uploads = uploaded_files[:3]
         else:
@@ -1870,97 +2129,377 @@ def main():
     multi_val_results = []
     all_chest_valid = True
     failed_images = []
+    adv_exam_res = None
 
     if image_bytes_list:
-        # ── UNIFESP Anatomical Validation ──
-        if validate_chest_xray is not None:
-            for idx, img_b in enumerate(image_bytes_list):
-                fname = valid_uploads[idx].name if (uploaded_files and idx < len(valid_uploads) and hasattr(valid_uploads[idx], "name")) else (f"xray1.jpg" if use_sample else f"xray_{idx+1}.jpg")
-                is_c, c_conf, det_lbl, v_details = validate_chest_xray(
-                    img_b, threshold=chest_threshold
-                )
-                v_details["filename"] = fname
-                v_details["index"] = idx + 1
-                multi_val_results.append((is_c, c_conf, det_lbl, v_details))
-                
-                is_unc = v_details.get("is_uncertain", False)
-                if not is_c or is_unc:
-                    all_chest_valid = False
-                    failed_images.append(fname)
+        cur_choice = st.session_state.get("validation_model_choice", MODEL_OPTION_ADVANCED)
+        is_advanced_validator = (cur_choice == MODEL_OPTION_ADVANCED)
 
-        # ── Side-by-Side: Images with status below each, and Overall Status on the side ──
-        image_cards_html = []
-        for i, img_b in enumerate(image_bytes_list):
-            is_c = multi_val_results[i][0] if i < len(multi_val_results) else True
-            v_details = multi_val_results[i][3] if i < len(multi_val_results) else {}
-            is_unc = v_details.get("is_uncertain", False) if v_details else False
-            fname = valid_uploads[i].name if (uploaded_files and i < len(valid_uploads) and hasattr(valid_uploads[i], "name")) else (f"xray1.jpg" if use_sample else f"View {i+1}")
+        upload_sig = (
+            "sample_xray1" if (use_sample and os.path.exists(DEFAULT_SAMPLE_IMAGE))
+            else ("_".join([f"{getattr(u, 'name', '')}_{getattr(u, 'size', '')}" for u in (valid_uploads or [])]) if uploaded_files else "")
+        )
 
-            try:
-                if v_details and v_details.get("display_image") is not None:
-                    pil_img = Image.fromarray(v_details["display_image"])
-                else:
-                    pil_img = Image.open(io.BytesIO(img_b))
-                if pil_img.mode != "RGB":
-                    pil_img = pil_img.convert("RGB")
-                square_img = ImageOps.fit(pil_img, (180, 180), Image.Resampling.LANCZOS)
-                buf = io.BytesIO()
-                square_img.save(buf, format="JPEG", quality=90)
-                b64_str = base64.b64encode(buf.getvalue()).decode("utf-8")
-            except Exception:
-                b64_str = base64.b64encode(img_b).decode("utf-8")
+        # Invalidate previous validation results if upload or model changed
+        if (
+            st.session_state.get("val_cache_upload_sig") != upload_sig
+            or st.session_state.get("val_cache_model") != cur_choice
+        ):
+            st.session_state["validation_performed"] = False
+            st.session_state["cached_val_results"] = None
 
-            badge_class = "badge-accepted" if (is_c and not is_unc) else "badge-rejected"
-            badge_text = "🟢 Accepted" if (is_c and not is_unc) else "🔴 Not Accepted"
-            badge_html = f'<span class="{badge_class}">{badge_text}</span>'
-
-            card_html = (
-                f'<div class="img-preview-card">'
-                f'<div class="img-thumb"><img src="data:image/jpeg;base64,{b64_str}" /></div>'
-                f'<div class="img-name" title="{fname}">{fname}</div>'
-                f'<div style="display:flex;justify-content:center;">{badge_html}</div>'
-                f'</div>'
-            )
-            image_cards_html.append(card_html)
-
-        ratio_left = max(1.5, len(image_bytes_list) * 1.1)
-        col_images, col_overall = st.columns([ratio_left, 1.1], gap="large")
-
-        with col_images:
-            cards_joined = "".join(image_cards_html)
-            st.markdown(
-                f'<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;justify-content:flex-start;">{cards_joined}</div>',
-                unsafe_allow_html=True
-            )
-
-        with col_overall:
-            if all_chest_valid:
-                overall_html = (
-                    f'<div class="overall-card-box accepted">'
-                    f'<div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.12em;color:#94a3b8;font-weight:700;margin-bottom:0.6rem;">OVERALL STATUS</div>'
-                    f'<div class="overall-inner-pill accepted">'
-                    f'<div style="font-size:1.8rem;margin-bottom:0.2rem;">🟢</div>'
-                    f'<div style="color:rgb(52,211,153);font-size:1.15rem;font-weight:800;letter-spacing:0.04em;">ACCEPTED</div>'
-                    f'<div style="color:rgb(167,243,208);font-size:0.8rem;margin-top:0.35rem;font-weight:500;">All {len(image_bytes_list)} view(s) verified as Chest X-ray</div>'
-                    f'</div></div>'
-                )
+        # ── Step: Validate X-ray Action Button ──
+        st.markdown("<div style='margin-top:0.8rem;margin-bottom:0.4rem;'></div>", unsafe_allow_html=True)
+        col_vbtn, col_vstatus = st.columns([1.3, 2.7], gap="medium")
+        with col_vbtn:
+            validate_clicked = st.button("🛡️ Validate X-ray", type="primary", use_container_width=True, key="btn_validate_xray")
+        with col_vstatus:
+            if not st.session_state.get("validation_performed", False):
+                st.info(f"Radiographs loaded ({len(image_bytes_list)} image{'s' if len(image_bytes_list)>1 else ''}). Click **Validate X-ray** to execute **{cur_choice}**.")
             else:
-                accepted_count = sum(1 for r in multi_val_results if r[0] and not (r[3].get("is_uncertain") if r[3] else False))
-                total_count = len(image_bytes_list)
-                overall_html = (
-                    f'<div class="overall-card-box rejected">'
-                    f'<div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.12em;color:#94a3b8;font-weight:700;margin-bottom:0.6rem;">OVERALL STATUS</div>'
-                    f'<div class="overall-inner-pill rejected">'
-                    f'<div style="font-size:1.8rem;margin-bottom:0.2rem;">🔴</div>'
-                    f'<div style="color:rgb(248,113,113);font-size:1.15rem;font-weight:800;letter-spacing:0.04em;">NOT ACCEPTED</div>'
-                    f'<div style="color:rgb(252,165,165);font-size:0.8rem;margin-top:0.35rem;font-weight:500;">{accepted_count} of {total_count} accepted &bull; Contains non-chest</div>'
-                    f'</div></div>'
-                )
-            st.markdown(overall_html, unsafe_allow_html=True)
+                st.success(f"✓ Validated with **{st.session_state.get('val_cache_model', cur_choice)}**")
 
-        if not all_chest_valid:
-            st.error("⚠️ Overall validation failed: One or more uploaded images are not Chest X-rays. Please remove non-chest images to generate report.")
-            st.stop()
+        if validate_clicked or (use_sample and not st.session_state.get("validation_performed", False)):
+            if is_advanced_validator and advanced_validate_examination is not None:
+                # ── Option 2: Advanced Chest Validator (Multi-Condition Engine) ──
+                fnames = [
+                    valid_uploads[idx].name if (uploaded_files and idx < len(valid_uploads) and hasattr(valid_uploads[idx], "name"))
+                    else (f"xray1.jpg" if use_sample else f"xray_{idx+1}.jpg")
+                    for idx in range(len(image_bytes_list))
+                ]
+                with st.spinner(f"Executing {cur_choice}..."):
+                    adv_exam_res = advanced_validate_examination(
+                        image_bytes_list, filenames=fnames, chest_threshold=chest_threshold
+                    )
+                    all_chest_valid = adv_exam_res["is_accepted"]
+                    multi_val_results = []
+                    failed_images = []
+            else:
+                # ── Option 1: MobileNetV2 Anatomical Validation (Baseline) ──
+                adv_exam_res = None
+                multi_val_results = []
+                failed_images = []
+                all_chest_valid = True
+                if validate_chest_xray is not None:
+                    with st.spinner(f"Executing {cur_choice}..."):
+                        for idx, img_b in enumerate(image_bytes_list):
+                            fname = valid_uploads[idx].name if (uploaded_files and idx < len(valid_uploads) and hasattr(valid_uploads[idx], "name")) else (f"xray1.jpg" if use_sample else f"xray_{idx+1}.jpg")
+                            is_c, c_conf, det_lbl, v_details = validate_chest_xray(
+                                img_b, threshold=chest_threshold
+                            )
+                            v_details["filename"] = fname
+                            v_details["index"] = idx + 1
+                            multi_val_results.append((is_c, c_conf, det_lbl, v_details))
+                            
+                            is_unc = v_details.get("is_uncertain", False)
+                            if not is_c or is_unc:
+                                all_chest_valid = False
+                                failed_images.append(fname)
+
+            st.session_state["validation_performed"] = True
+            st.session_state["val_cache_model"] = cur_choice
+            st.session_state["val_cache_upload_sig"] = upload_sig
+            st.session_state["cached_val_results"] = {
+                "adv_exam_res": adv_exam_res,
+                "multi_val_results": multi_val_results,
+                "all_chest_valid": all_chest_valid,
+                "failed_images": failed_images
+            }
+
+        # ── Render Validation Results UI ──
+        if st.session_state.get("validation_performed", False) and st.session_state.get("cached_val_results"):
+            cached_data = st.session_state["cached_val_results"]
+            adv_exam_res = cached_data.get("adv_exam_res")
+            multi_val_results = cached_data.get("multi_val_results", [])
+            all_chest_valid = cached_data.get("all_chest_valid", False)
+            failed_images = cached_data.get("failed_images", [])
+
+            # ── Side-by-Side: Images with status below each, and Overall Status on the side ──
+            image_cards_html = []
+            if adv_exam_res is not None:
+                # ── Option 2: EfficientNetB0 Advanced Validator Cards ──
+                for idx, res in enumerate(adv_exam_res["individual_results"]):
+                    img_b = image_bytes_list[idx]
+                    fname = res.get("filename", f"Image {idx+1}")
+                    status = res.get("status", "REJECTED")
+                    is_ok = (status == "ACCEPTED")
+                    is_rev = (status == "MANUAL_REVIEW")
+
+                    try:
+                        if res.get("display_image") is not None:
+                            pil_img = Image.fromarray(res["display_image"])
+                        else:
+                            pil_img = Image.open(io.BytesIO(img_b))
+                        if pil_img.mode != "RGB":
+                            pil_img = pil_img.convert("RGB")
+                        square_img = ImageOps.fit(pil_img, (180, 180), Image.Resampling.LANCZOS)
+                        buf = io.BytesIO()
+                        square_img.save(buf, format="JPEG", quality=90)
+                        b64_str = base64.b64encode(buf.getvalue()).decode("utf-8")
+                    except Exception:
+                        b64_str = base64.b64encode(img_b).decode("utf-8")
+
+                    if is_ok:
+                        badge_class = "badge-accepted"
+                        badge_text = "🟢 Accepted"
+                    elif is_rev:
+                        badge_class = "badge-accepted"
+                        badge_text = "🟡 Manual Review"
+                    else:
+                        badge_class = "badge-rejected"
+                        badge_text = "🔴 Not Accepted"
+
+                    badge_html = f'<span class="{badge_class}">{badge_text}</span>'
+
+                    anat_name = res.get("anatomical_category", "Unknown")
+                    anat_conf = res.get("chest_confidence", 0.0) * 100.0
+                    is_chest_anat = ("chest" in anat_name.lower() or "thoracic" in anat_name.lower())
+                    anat_color = "#34d399" if is_chest_anat else "#f87171"
+
+                    proj_name = res.get("projection", "Unknown")
+                    proj_conf = res.get("projection_confidence", 0.0) * 100.0
+
+                    thorax_status = res.get("thorax_integrity", "UNKNOWN")
+                    is_single_th = (thorax_status == "SINGLE_PERSON_CONFIRMED")
+                    thorax_disp = "Verified (Single)" if is_single_th else ("Uncertain" if "UNCERTAIN" in thorax_status else "Failed / Multi")
+                    thorax_color = "#34d399" if is_single_th else ("#fbbf24" if "UNCERTAIN" in thorax_status else "#f87171")
+
+                    montage_flag = res.get("montage_detected", False)
+                    montage_disp = "Detected" if montage_flag else "None (Single)"
+                    montage_color = "#f87171" if montage_flag else "#34d399"
+
+                    card_html = f"""
+                    <div class="img-preview-card" style="min-width:210px;max-width:235px;background:#0d1527;border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px;text-align:left;">
+                        <div class="img-thumb" style="width:100%;aspect-ratio:1;border-radius:8px;overflow:hidden;border:1px solid rgba(56,189,248,0.2);margin-bottom:6px;">
+                            <img src="data:image/jpeg;base64,{b64_str}" style="width:100%;height:100%;object-fit:cover;display:block;" />
+                        </div>
+                        <div class="img-name" title="{fname}" style="font-size:0.8rem;color:#f1f5f9;font-weight:600;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;">
+                            {fname}
+                        </div>
+                        <div style="display:flex;justify-content:center;margin-bottom:8px;">{badge_html}</div>
+                        
+                        <div style="font-size:0.73rem;color:#cbd5e1;line-height:1.45;border-top:1px solid rgba(255,255,255,0.08);padding-top:6px;">
+                            <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
+                                <span style="color:#94a3b8;">🩻 Anatomy:</span>
+                                <span style="font-weight:600;color:{anat_color};">{anat_name}</span>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
+                                <span style="color:#94a3b8;">🎯 Anat Conf:</span>
+                                <span style="font-weight:600;color:#38bdf8;">{anat_conf:.1f}%</span>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
+                                <span style="color:#94a3b8;">📐 Projection:</span>
+                                <span style="font-weight:600;color:#a78bfa;">{proj_name} ({proj_conf:.1f}%)</span>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
+                                <span style="color:#94a3b8;">🫁 Thorax:</span>
+                                <span style="font-weight:600;color:{thorax_color};">{thorax_disp}</span>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;">
+                                <span style="color:#94a3b8;">🖼️ Montage:</span>
+                                <span style="font-weight:600;color:{montage_color};">{montage_disp}</span>
+                            </div>
+                        </div>
+                    </div>
+                    """
+                    image_cards_html.append(card_html)
+            else:
+                # ── Option 1: MobileNetV2 Original Baseline Cards ──
+                for i, img_b in enumerate(image_bytes_list):
+                    is_c = multi_val_results[i][0] if i < len(multi_val_results) else True
+                    c_conf = multi_val_results[i][1] if i < len(multi_val_results) else 0.0
+                    det_lbl = multi_val_results[i][2] if i < len(multi_val_results) else "Unknown"
+                    v_details = multi_val_results[i][3] if i < len(multi_val_results) else {}
+                    is_unc = v_details.get("is_uncertain", False) if v_details else False
+                    fname = valid_uploads[i].name if (uploaded_files and i < len(valid_uploads) and hasattr(valid_uploads[i], "name")) else (f"xray1.jpg" if use_sample else f"View {i+1}")
+
+                    try:
+                        if v_details and v_details.get("display_image") is not None:
+                            pil_img = Image.fromarray(v_details["display_image"])
+                        else:
+                            pil_img = Image.open(io.BytesIO(img_b))
+                        if pil_img.mode != "RGB":
+                            pil_img = pil_img.convert("RGB")
+                        square_img = ImageOps.fit(pil_img, (180, 180), Image.Resampling.LANCZOS)
+                        buf = io.BytesIO()
+                        square_img.save(buf, format="JPEG", quality=90)
+                        b64_str = base64.b64encode(buf.getvalue()).decode("utf-8")
+                    except Exception:
+                        b64_str = base64.b64encode(img_b).decode("utf-8")
+
+                    badge_class = "badge-accepted" if (is_c and not is_unc) else "badge-rejected"
+                    badge_text = "🟢 Accepted" if (is_c and not is_unc) else "🔴 Not Accepted"
+                    badge_html = f'<span class="{badge_class}">{badge_text}</span>'
+
+                    card_html = f"""
+                    <div class="img-preview-card" style="min-width:180px;max-width:205px;background:#0d1527;border:1px solid rgba(56,189,248,0.22);border-radius:12px;padding:10px;text-align:left;">
+                        <div class="img-thumb" style="width:100%;aspect-ratio:1;border-radius:8px;overflow:hidden;border:1px solid rgba(56,189,248,0.2);margin-bottom:6px;">
+                            <img src="data:image/jpeg;base64,{b64_str}" style="width:100%;height:100%;object-fit:cover;display:block;" />
+                        </div>
+                        <div class="img-name" title="{fname}" style="font-size:0.78rem;color:#f1f5f9;font-weight:600;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;">
+                            {fname}
+                        </div>
+                        <div style="display:flex;justify-content:center;margin-bottom:6px;">{badge_html}</div>
+                        <div style="font-size:0.72rem;color:#cbd5e1;line-height:1.4;border-top:1px solid rgba(255,255,255,0.08);padding-top:5px;">
+                            <div style="display:flex;justify-content:space-between;">
+                                <span style="color:#94a3b8;">Class:</span>
+                                <span style="font-weight:600;color:#38bdf8;">{det_lbl}</span>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;">
+                                <span style="color:#94a3b8;">Confidence:</span>
+                                <span style="font-weight:600;color:{'#34d399' if is_c else '#f87171'};">{c_conf*100:.1f}%</span>
+                            </div>
+                        </div>
+                    </div>
+                    """
+                    image_cards_html.append(card_html)
+
+            ratio_left = max(1.5, len(image_bytes_list) * 1.1)
+            col_images, col_overall = st.columns([ratio_left, 1.1], gap="large")
+
+            with col_images:
+                cards_joined = "".join(image_cards_html)
+                st.markdown(
+                    f'<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;justify-content:flex-start;">{cards_joined}</div>',
+                    unsafe_allow_html=True
+                )
+
+            with col_overall:
+                if adv_exam_res is not None:
+                    if adv_exam_res["overall_status"] == "ACCEPTED":
+                        overall_html = (
+                            f'<div class="overall-card-box accepted">'
+                            f'<div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.12em;color:#94a3b8;font-weight:700;margin-bottom:0.6rem;">ADVANCED VALIDATOR</div>'
+                            f'<div class="overall-inner-pill accepted">'
+                            f'<div style="font-size:1.8rem;margin-bottom:0.2rem;">🟢</div>'
+                            f'<div style="color:rgb(52,211,153);font-size:1.15rem;font-weight:800;letter-spacing:0.04em;">ACCEPTED</div>'
+                            f'<div style="color:rgb(167,243,208);font-size:0.8rem;margin-top:0.35rem;font-weight:500;">{adv_exam_res["summary_message"]}</div>'
+                            f'</div></div>'
+                        )
+                    elif adv_exam_res["overall_status"] == "MANUAL_REVIEW":
+                        overall_html = (
+                            f'<div class="overall-card-box accepted" style="border-color:#f59e0b;">'
+                            f'<div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.12em;color:#94a3b8;font-weight:700;margin-bottom:0.6rem;">ADVANCED VALIDATOR</div>'
+                            f'<div class="overall-inner-pill accepted" style="background:rgba(245,158,11,0.1);">'
+                            f'<div style="font-size:1.8rem;margin-bottom:0.2rem;">🟡</div>'
+                            f'<div style="color:#fbbf24;font-size:1.15rem;font-weight:800;letter-spacing:0.04em;">MANUAL REVIEW</div>'
+                            f'<div style="color:#fde68a;font-size:0.8rem;margin-top:0.35rem;font-weight:500;">{adv_exam_res["summary_message"]}</div>'
+                            f'</div></div>'
+                        )
+                        all_chest_valid = True
+                    else:
+                        overall_html = (
+                            f'<div class="overall-card-box rejected">'
+                            f'<div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.12em;color:#94a3b8;font-weight:700;margin-bottom:0.6rem;">ADVANCED VALIDATOR</div>'
+                            f'<div class="overall-inner-pill rejected">'
+                            f'<div style="font-size:1.8rem;margin-bottom:0.2rem;">🔴</div>'
+                            f'<div style="color:rgb(248,113,113);font-size:1.15rem;font-weight:800;letter-spacing:0.04em;">NOT ACCEPTED</div>'
+                            f'<div style="color:rgb(252,165,165);font-size:0.8rem;margin-top:0.35rem;font-weight:500;">{adv_exam_res["summary_message"]}</div>'
+                            f'</div></div>'
+                        )
+                    st.markdown(overall_html, unsafe_allow_html=True)
+
+                    # Dedicated Patient Consistency Card (Condition 3)
+                    p_cons = adv_exam_res.get("patient_consistency", {})
+                    p_status = p_cons.get("status", "PASS")
+                    p_reason = p_cons.get("reason", "")
+                    p_color = "#34d399" if p_status == "PASS" else ("#fbbf24" if "MANUAL" in p_status else "#f87171")
+                    p_icon = "🟢" if p_status == "PASS" else ("🟡" if "MANUAL" in p_status else "🔴")
+
+                    patient_card_html = f"""
+                    <div style="background:rgba(15,23,42,0.85);border:1px solid #334155;border-radius:10px;padding:12px;margin-top:10px;">
+                        <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.1em;color:#94a3b8;font-weight:700;margin-bottom:5px;">
+                            👤 PATIENT CONSISTENCY (Condition 3)
+                        </div>
+                        <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+                            <span>{p_icon}</span>
+                            <span style="font-size:0.82rem;font-weight:700;color:{p_color};">{p_status}</span>
+                        </div>
+                        <div style="font-size:0.74rem;color:#cbd5e1;line-height:1.35;">
+                            {p_reason}
+                        </div>
+                        <div style="margin-top:6px;font-size:0.72rem;color:#64748b;border-top:1px solid rgba(255,255,255,0.06);padding-top:4px;">
+                            Exam Volume: <strong>{len(image_bytes_list)} / 3 allowed</strong>
+                        </div>
+                    </div>
+                    """
+                    st.markdown(patient_card_html, unsafe_allow_html=True)
+
+                elif all_chest_valid:
+                    overall_html = (
+                        f'<div class="overall-card-box accepted">'
+                        f'<div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.12em;color:#94a3b8;font-weight:700;margin-bottom:0.6rem;">OVERALL STATUS</div>'
+                        f'<div class="overall-inner-pill accepted">'
+                        f'<div style="font-size:1.8rem;margin-bottom:0.2rem;">🟢</div>'
+                        f'<div style="color:rgb(52,211,153);font-size:1.15rem;font-weight:800;letter-spacing:0.04em;">ACCEPTED</div>'
+                        f'<div style="color:rgb(167,243,208);font-size:0.8rem;margin-top:0.35rem;font-weight:500;">All {len(image_bytes_list)} view(s) verified as Chest X-ray</div>'
+                        f'</div></div>'
+                    )
+                    st.markdown(overall_html, unsafe_allow_html=True)
+                else:
+                    accepted_count = sum(1 for r in multi_val_results if r[0] and not (r[3].get("is_uncertain") if r[3] else False))
+                    total_count = len(image_bytes_list)
+                    overall_html = (
+                        f'<div class="overall-card-box rejected">'
+                        f'<div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.12em;color:#94a3b8;font-weight:700;margin-bottom:0.6rem;">OVERALL STATUS</div>'
+                        f'<div class="overall-inner-pill rejected">'
+                        f'<div style="font-size:1.8rem;margin-bottom:0.2rem;">🔴</div>'
+                        f'<div style="color:rgb(248,113,113);font-size:1.15rem;font-weight:800;letter-spacing:0.04em;">NOT ACCEPTED</div>'
+                        f'<div style="color:rgb(252,165,165);font-size:0.8rem;margin-top:0.35rem;font-weight:500;">{accepted_count} of {total_count} accepted &bull; Contains non-chest</div>'
+                        f'</div></div>'
+                    )
+                    st.markdown(overall_html, unsafe_allow_html=True)
+
+            # ── Detailed Metrics Breakdown Expander ──
+            with st.expander("📊 Detailed Anatomical & Projection Classification Breakdown", expanded=False):
+                if adv_exam_res is not None:
+                    table_rows = []
+                    for idx, res in enumerate(adv_exam_res["individual_results"]):
+                        table_rows.append({
+                            "View #": idx + 1,
+                            "Filename": res.get("filename", f"view_{idx+1}"),
+                            "Validator Model": "EfficientNetB0 (Advanced)",
+                            "Anatomical Class": res.get("anatomical_category", "Unknown"),
+                            "Anatomy Conf": f"{res.get('chest_confidence', 0.0)*100:.1f}%",
+                            "Projection": res.get("projection", "Unknown"),
+                            "Proj Conf": f"{res.get('projection_confidence', 0.0)*100:.1f}%",
+                            "Thoracic Integrity": res.get("thorax_integrity", "N/A"),
+                            "Montage Detected": "Yes" if res.get("montage_detected") else "No",
+                            "Patient Consistency": adv_exam_res.get("patient_consistency", {}).get("status", "N/A"),
+                            "Verdict": res.get("status", "UNKNOWN")
+                        })
+                    st.dataframe(pd.DataFrame(table_rows), use_container_width=True)
+                elif multi_val_results:
+                    table_rows = []
+                    for idx, (is_c, c_conf, det_lbl, v_details) in enumerate(multi_val_results):
+                        fname = v_details.get("filename", f"view_{idx+1}")
+                        table_rows.append({
+                            "View #": idx + 1,
+                            "Filename": fname,
+                            "Validator Model": "MobileNetV2 (Original Baseline)",
+                            "Classified As": det_lbl,
+                            "Chest Confidence": f"{c_conf*100:.1f}%",
+                            "Threshold": f"{chest_threshold*100:.0f}%",
+                            "Is Uncertain": "Yes" if v_details.get("is_uncertain") else "No",
+                            "Verdict": "ACCEPTED" if (is_c and not v_details.get("is_uncertain")) else "REJECTED"
+                        })
+                    st.dataframe(pd.DataFrame(table_rows), use_container_width=True)
+
+            if not all_chest_valid:
+                err_msg = adv_exam_res["summary_message"] if adv_exam_res is not None else "One or more uploaded images are not Chest X-rays. Please remove non-chest images to generate report."
+                st.error(f"⚠️ Validation Failed: {err_msg}")
+                st.stop()
+        else:
+            # ── Radiographs awaiting validation notice ──
+            st.markdown(f"""
+                <div style="background:#0b1222;border:1px dashed rgba(56,189,248,0.3);border-radius:10px;padding:16px;text-align:center;margin-top:10px;margin-bottom:12px;">
+                    <div style="font-size:1.3rem;margin-bottom:4px;">⏳</div>
+                    <div style="font-weight:700;color:#f1f5f9;font-size:0.95rem;">Radiograph Awaiting Validation</div>
+                    <div style="font-size:0.82rem;color:#94a3b8;margin-top:3px;">
+                        Click <strong>🛡️ Validate X-ray</strong> above to verify anatomical suitability with <strong>{cur_choice}</strong> before clinical analysis.
+                    </div>
+                </div>
+            """, unsafe_allow_html=True)
 
     # ══════════════════════════════════════════════════════════
     # GENERATE DIAGNOSTIC REPORT
@@ -1975,6 +2514,9 @@ def main():
         if generate_btn or (image_bytes_list and use_sample):
             if not image_bytes_list:
                 st.warning("Please upload at least one Chest X-ray image first.")
+            elif not st.session_state.get("validation_performed", False):
+                st.warning(f"⚠️ Please validate the uploaded X-ray image(s) first by clicking 'Validate X-ray' using {cur_choice}.")
+                st.stop()
             elif not all_chest_valid:
                 st.error("⚠️ Anatomical Gate Halted Execution (Non-Chest or Uncertain Image). Report generation stopped.")
                 st.stop()
@@ -1991,11 +2533,17 @@ def main():
                         fname = valid_uploads[idx].name if (uploaded_files and idx < len(valid_uploads) and hasattr(valid_uploads[idx], "name")) else (f"xray1.jpg (Sample)" if use_sample else f"Image {idx+1}")
                         status_text.markdown(f"🔬 Analyzing view **{idx+1} of {len(image_bytes_list)}** (`{fname}`)...")
 
-                        v_details = multi_val_results[idx][3] if idx < len(multi_val_results) else {}
                         input_bytes = img_b
-                        if v_details and v_details.get("is_dicom") and v_details.get("display_image") is not None:
-                            _, encoded_img = cv2.imencode('.jpg', cv2.cvtColor(v_details["display_image"], cv2.COLOR_RGB2BGR))
-                            input_bytes = encoded_img.tobytes()
+                        if is_advanced_validator and adv_exam_res is not None and idx < len(adv_exam_res["individual_results"]):
+                            ind_res = adv_exam_res["individual_results"][idx]
+                            if ind_res.get("display_image") is not None:
+                                _, encoded_img = cv2.imencode('.jpg', cv2.cvtColor(ind_res["display_image"], cv2.COLOR_RGB2BGR))
+                                input_bytes = encoded_img.tobytes()
+                        elif multi_val_results and idx < len(multi_val_results):
+                            v_details = multi_val_results[idx][3] if multi_val_results[idx] else {}
+                            if v_details and v_details.get("is_dicom") and v_details.get("display_image") is not None:
+                                _, encoded_img = cv2.imencode('.jpg', cv2.cvtColor(v_details["display_image"], cv2.COLOR_RGB2BGR))
+                                input_bytes = encoded_img.tobytes()
 
                         if is_vlm:
                             raw_rep = generate_report_chexagent(model, input_bytes)

@@ -1,0 +1,48 @@
+{
+  "generation_id": "synthetic_cxr_20261120_145556_s42",
+  "timestamp": "2026-11-20T14:55:56.285858",
+  "model_id": "P-RAJIV/cxr_stable_diffusion_v1_5",
+  "model_revision": null,
+  "generation_parameters": {
+    "seed": 42,
+    "num_inference_steps": 25,
+    "guidance_scale": 7.0,
+    "height": 512,
+    "width": 512,
+    "projection": "Frontal PA",
+    "duration_seconds": 12.49
+  },
+  "conditioning": {
+    "positive_prompt": "Frontal PA chest radiograph, showing pleural effusion, pulmonary edema, diagnostic quality, monochrome medical imaging, high contrast lungs and ribs",
+    "negative_prompt": "color, colorful, cartoon, drawing, illustration, blur, low quality, deformed anatomy, fractured ribs, non-chest image, text watermark, bad radiograph, pneumonia",
+    "source_report_summary": "FINDINGS:\nPleural effusion is present. Pulmonary edema and vascular congestion are noted. No pneumonia, or focal pneumonia is identified.\n\nIMPRESSION:\n1. Pleural effusion.\n2. Pulmonary edema.\n3. No acute pneumonia, focal pneumonia.",
+    "extracted_positive_findings": [
+      "pleural effusion",
+      "pulmonary edema"
+    ],
+    "extracted_negative_findings": [
+      "pneumonia"
+    ],
+    "laterality": {
+      "pleural effusion": "unspecified",
+      "pulmonary edema": "unspecified"
+    },
+    "severity": {
+      "pleural effusion": "unspecified",
+      "pulmonary edema": "unspecified"
+    },
+    "uncertainty": {
+      "pleural effusion": false,
+      "pulmonary edema": false
+    }
+  },
+  "technical_validation": {
+    "width": 512,
+    "height": 512,
+    "mean_intensity": 116.18,
+    "std_intensity": 56.02,
+    "is_degenerate": false
+  },
+  "safety_disclaimer": "SYNTHETIC AI-GENERATED IMAGE \u2014 FOR RESEARCH AND EDUCATIONAL USE ONLY. NOT AN AUTHENTIC PATIENT RADIOGRAPH. NOT FOR CLINICAL DIAGNOSIS OR TREATMENT.",
+  "is_synthetic": true
+}

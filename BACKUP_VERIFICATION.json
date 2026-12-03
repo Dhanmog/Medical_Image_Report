@@ -1,0 +1,62 @@
+{
+  "verification_metadata": {
+    "project_name": "CHEST AI",
+    "backup_name": "CHEST_AI_BACKUP_BEFORE_NEW_VALIDATOR",
+    "timestamp_iso": "2026-11-18T21:18:00+05:30",
+    "backup_status": "COMPLETED_AND_VERIFIED",
+    "total_files_backed_up": 263973,
+    "total_backup_bytes": 99634092585,
+    "total_backup_gb": 92.79,
+    "failed_files": 0,
+    "disk_free_gb_remaining": 335.69
+  },
+  "directory_mapping": {
+    "original_project_location": "C:/Users/dhanu/Desktop/MajorProject/medical_image_report",
+    "backup_location": "C:/Users/dhanu/Desktop/MajorProject/CHEST_AI_BACKUP_BEFORE_NEW_VALIDATOR",
+    "isolated_development_target": "models/advanced_chest_validator/"
+  },
+  "protected_models_integrity": [
+    {
+      "model_name": "MobileNetV2 Anatomical Safety Gate",
+      "relative_path": "models/chest_validator/unifesp_mobilenet_v2_real.keras",
+      "original_absolute_path": "C:/Users/dhanu/Desktop/MajorProject/medical_image_report/models/chest_validator/unifesp_mobilenet_v2_real.keras",
+      "backup_absolute_path": "C:/Users/dhanu/Desktop/MajorProject/CHEST_AI_BACKUP_BEFORE_NEW_VALIDATOR/models/chest_validator/unifesp_mobilenet_v2_real.keras",
+      "file_size_bytes": 21344134,
+      "sha256_checksum": "84FDE636663521C8C1A4EB860B6C1D395FF7BF79ED902998FA94B7768981A276",
+      "backup_sha256_checksum": "84FDE636663521C8C1A4EB860B6C1D395FF7BF79ED902998FA94B7768981A276",
+      "integrity_verified": true,
+      "protection_status": "LOCKED_DO_NOT_MODIFY"
+    },
+    {
+      "model_name": "DenseNet121 v3 Spatial Transformer & Multi-Task Head",
+      "relative_path": "models/02_densenet121_mimic_v3/model.keras",
+      "original_absolute_path": "C:/Users/dhanu/Desktop/MajorProject/medical_image_report/models/02_densenet121_mimic_v3/model.keras",
+      "backup_absolute_path": "C:/Users/dhanu/Desktop/MajorProject/CHEST_AI_BACKUP_BEFORE_NEW_VALIDATOR/models/02_densenet121_mimic_v3/model.keras",
+      "file_size_bytes": 166118971,
+      "sha256_checksum": "E84BF4A2BB3F8596033D3C531F971E77C65FAA1E010BC0D078726F202D731168",
+      "backup_sha256_checksum": "E84BF4A2BB3F8596033D3C531F971E77C65FAA1E010BC0D078726F202D731168",
+      "integrity_verified": true,
+      "protection_status": "PRESERVED"
+    }
+  ],
+  "safeguard_policies_active": {
+    "mobilenet_protection": {
+      "never_overwrite": true,
+      "never_delete_or_rename": true,
+      "never_retrain_or_modify_weights": true,
+      "never_replace_architecture": true,
+      "never_alter_preprocessing_or_inference_without_permission": true,
+      "preserve_current_functionality": true
+    },
+    "scientific_integrity": {
+      "prohibit_fabricated_results": true,
+      "require_empirical_evidence": true,
+      "require_structured_logs": true,
+      "explicit_display_of_not_yet_evaluated": true
+    },
+    "development_permission": {
+      "pre_development_safeguards_only": true,
+      "stop_and_await_user_approval": true
+    }
+  }
+}
